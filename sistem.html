@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="id"><head>
+<script src="config.js"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dapur Usil · Sistem Gudang</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>/* Gudang Supply — shared tokens and components */
@@ -231,27 +232,38 @@ code{background:rgba(255,255,255,.1)}
 </div>
 <script>(function(){
 (function(){
-  const ITEMS_KEY = "lumbung-items", SESSION_KEY = "lumbung-session";
+  const SESSION_KEY = "lumbung-session", TOKEN_KEY = "lumbung-token";
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e) { return d } };
-  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch(e) {} };
+  const API_BASE = window.API_BASE || "";   // kosong = server yang sama; isi mis. "http://localhost:3000" bila web dibuka dari tempat lain
+  async function api(method, url, body) {
+    let res;
+    try {
+      res = await fetch(API_BASE + url, { method, headers: { "Content-Type": "application/json", Authorization: "Bearer " + (localStorage.getItem(TOKEN_KEY) || "") }, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) { throw new Error("Server tidak terhubung. Pastikan API sudah dijalankan (npm start)."); }
+    if (res.status === 401) { doLogout(); throw new Error("Sesi habis. Masuk lagi."); }
+    const j = res.status === 204 ? null : await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((j && j.error) || "Permintaan gagal.");
+    return j;
+  }
 
   let session = null;
   const $ = id => document.getElementById(id);
-  window.showApp = s => { session = s; $("who").textContent = s.name || s.username; $("loginView").hidden = true; $("appView").hidden = false; render(); };
-  $("logout").onclick = () => { try { localStorage.removeItem(SESSION_KEY) } catch(e) {} session = null; $("password").value = ""; $("appView").hidden = true; $("loginView").hidden = false; };
+  window.showApp = s => { session = s; $("who").textContent = s.name || s.username; $("loginView").hidden = true; $("appView").hidden = false; render(); loadItems(); };
+  function doLogout() { try { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(TOKEN_KEY) } catch(e) {} session = null; items = []; $("password").value = ""; $("appView").hidden = true; $("loginView").hidden = false; }
+  $("logout").onclick = doLogout;
 
   const JENIS_DEFAULT = {
     food: ["Bahan pokok","Sayur","Buah","Daging","Ikan","Bumbu","Minuman","Susu & olahan","Makanan kering"],
     nonfood: ["Alat kebersihan","Kemasan","Peralatan dapur","Alat tulis","Gas & bahan bakar","Perlengkapan mandi"]
   };
 
-  let items = read(ITEMS_KEY, []);
+  let items = [];
   let filter = "all", q = "", editingId = null, confirmId = null;
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
   const fmtDate = t => new Date(t).toLocaleDateString("id-ID", { day:"numeric", month:"short", year:"numeric" });
-  const save = () => write(ITEMS_KEY, items);
+  const showMsg = t => { const m = $("formMsg"); m.textContent = t; m.hidden = false; };
+  async function loadItems() { try { items = await api("GET", "/api/items"); $("formMsg").hidden = true; } catch (e) { showMsg(e.message); } render(); }
   const catNow = () => document.querySelector('input[name="cat"]:checked').value;
 
   function fillLists(){
@@ -310,35 +322,39 @@ code{background:rgba(255,255,255,.1)}
     fillLists();
   }
 
-  $("addForm").addEventListener("submit", e => {
+  $("addForm").addEventListener("submit", async e => {
     e.preventDefault();
     const v = id => $(id).value.trim();
-    const it = { id: uid(), name: v("inName"), jenis: v("inJenis"), cat: catNow(), supplier: v("inSupplier"), qty: v("inQty"), at: Date.now(), by: session.name || session.username };
-    const msg = $("formMsg");
+    const it = { name: v("inName"), jenis: v("inJenis"), cat: catNow(), supplier: v("inSupplier"), qty: v("inQty") };
     const missing = !it.name ? "nama barang" : !it.jenis ? "jenis barang" : !it.supplier ? "nama supplier" : !it.qty ? "quantity (misalnya 2 kg)" : "";
-    if (missing) { msg.textContent = "Isi " + missing + " dulu."; msg.hidden = false; return; }
-    msg.hidden = true;
-    items.push(it); save(); render();
-    ["inName","inJenis","inQty"].forEach(id => $(id).value = "");
-    $("inName").focus();
+    if (missing) return showMsg("Isi " + missing + " dulu.");
+    try {
+      const saved = await api("POST", "/api/items", it);
+      items.unshift(saved); $("formMsg").hidden = true; render();
+      ["inName","inJenis","inQty"].forEach(id => $(id).value = "");
+      $("inName").focus();
+    } catch (err) { showMsg(err.message); }
   });
 
   document.querySelectorAll('input[name="cat"]').forEach(r => r.addEventListener("change", fillLists));
 
-  $("groups").addEventListener("click", e => {
+  $("groups").addEventListener("click", async e => {
     const b = e.target.closest("button[data-act]"); if (!b) return;
     const id = b.closest(".row").dataset.id, act = b.dataset.act;
     const it = items.find(x => x.id === id);
-    if (act === "edit") { editingId = id; confirmId = null; }
-    else if (act === "cancel") { editingId = null; confirmId = null; }
-    else if (act === "del") { confirmId = id; editingId = null; }
-    else if (act === "confirmDel") { items = items.filter(x => x.id !== id); confirmId = null; save(); }
-    else if (act === "saveEdit" && it) {
-      const v = id => $(id).value.trim();
-      if (!v("e-name") || !v("e-qty")) return;
-      Object.assign(it, { name: v("e-name"), jenis: v("e-jenis"), cat: $("e-cat").value, supplier: v("e-supplier"), qty: v("e-qty") });
-      editingId = null; save();
-    }
+    try {
+      if (act === "edit") { editingId = id; confirmId = null; }
+      else if (act === "cancel") { editingId = null; confirmId = null; }
+      else if (act === "del") { confirmId = id; editingId = null; }
+      else if (act === "confirmDel") { await api("DELETE", "/api/items/" + encodeURIComponent(id)); items = items.filter(x => x.id !== id); confirmId = null; }
+      else if (act === "saveEdit" && it) {
+        const v = k => $(k).value.trim();
+        if (!v("e-name") || !v("e-qty")) return;
+        const upd = await api("PUT", "/api/items/" + encodeURIComponent(id), { name: v("e-name"), jenis: v("e-jenis"), cat: $("e-cat").value, supplier: v("e-supplier"), qty: v("e-qty") });
+        Object.assign(it, upd); editingId = null;
+      }
+      $("formMsg").hidden = true;
+    } catch (err) { showMsg(err.message); }
     render();
   });
 
@@ -354,12 +370,9 @@ code{background:rgba(255,255,255,.1)}
 })();
 })();</script>
 <script>(function(){
-const USERS_KEY = "lumbung-users", SESSION_KEY = "lumbung-session";
-const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e) { return d } };
+const SESSION_KEY = "lumbung-session", TOKEN_KEY = "lumbung-token";
+const API_BASE = window.API_BASE || "";
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch(e) {} };
-
-let users = read(USERS_KEY, null);
-if (!users || !users.length) { users = [{ username: "admin", password: "admin123", name: "Admin" }]; write(USERS_KEY, users); }
 
 
 
@@ -384,24 +397,28 @@ $("switchBtn").onclick = () => setMode(mode === "login" ? "register" : "login");
 
 function fail(t){ $("msg").textContent = t; $("msg").hidden = false; }
 
-$("authForm").addEventListener("submit", e => {
+$("authForm").addEventListener("submit", async e => {
   e.preventDefault();
   const u = $("username").value.trim().toLowerCase(), p = $("password").value;
   if (!u || !p) return fail("Isi username dan password.");
-  if (mode === "login") {
-    const found = users.find(x => x.username === u && x.password === p);
-    if (!found) return fail("Username atau password salah.");
-    write(SESSION_KEY, { username: found.username, name: found.name });
-    return window.showApp({ username: found.username, name: found.name });
-  } else {
-    const name = $("fullname").value.trim() || u;
+  if (mode === "register") {
     if (!/^[a-z0-9_.]{3,20}$/.test(u)) return fail("Username 3–20 karakter: huruf kecil, angka, titik atau garis bawah.");
     if (p.length < 6) return fail("Password minimal 6 karakter.");
-    if (users.some(x => x.username === u)) return fail("Username sudah dipakai. Pilih yang lain.");
-    users.push({ username: u, password: p, name }); write(USERS_KEY, users);
-    write(SESSION_KEY, { username: u, name });
-    window.showApp({ username: u, name });
   }
+  const btn = $("submitBtn"); btn.disabled = true;
+  try {
+    const res = await fetch(API_BASE + (mode === "login" ? "/api/login" : "/api/register"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: u, password: p, name: $("fullname").value.trim() })
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) return fail(j.error || "Gagal masuk.");
+    try { localStorage.setItem(TOKEN_KEY, j.token) } catch(e) {}
+    write(SESSION_KEY, j.user);
+    $("msg").hidden = true;
+    window.showApp(j.user);
+  } catch (err) { fail("Server tidak terhubung. Pastikan API sudah dijalankan (npm start)."); }
+  finally { btn.disabled = false; }
 });
 })();</script>
 </body></html>
