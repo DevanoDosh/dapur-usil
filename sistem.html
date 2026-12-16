@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dapur Usil · Sistem Gudang</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>/* Gudang Supply — shared tokens and components */
+:root{
+  --bg:#f3f5f4; --surface:#ffffff; --line:#d9dfdc; --fg:#1b2420; --muted:#5f6c66;
+  --accent:#1f5c4a; --accent-fg:#ffffff;
+  --food:#2f7a3d; --food-bg:#e3f1e5; --nonfood:#3b55a3; --nonfood-bg:#e5e9f7;
+  --danger:#b3362b; --danger-bg:#fbe9e7;
+  --f-display:"Familjen Grotesk",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#121815; --surface:#1a221e; --line:#2c3833; --fg:#e4ebe7; --muted:#97a59e;
+  --accent:#5fbf9c; --accent-fg:#0c1411;
+  --food:#7fd08c; --food-bg:#1e3323; --nonfood:#9fb2f0; --nonfood-bg:#232b45;
+  --danger:#f08a7f; --danger-bg:#3a201d; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.5;padding-inline:16px;padding-block:28px 48px}
+h1{font-family:var(--f-display);font-size:2rem;font-weight:700;margin:0;letter-spacing:-.01em;text-wrap:balance}
+label,.lbl{display:flex;flex-direction:column;gap:6px;font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;min-width:0}
+input,select{font:inherit;font-size:.95rem;text-transform:none;letter-spacing:0;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:9px 11px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;cursor:pointer;border-radius:7px;border:1px solid transparent}
+.primary{background:var(--accent);color:var(--accent-fg);font-weight:600;padding:10px 18px}
+.ghost{background:transparent;color:var(--muted);padding:5px 9px;font-size:.82rem;border-color:var(--line)}
+.ghost:hover{color:var(--fg)}
+.msg{margin:0;font-size:.85rem;color:var(--danger)}
+code{font-family:var(--f-mono);font-size:.8rem;background:var(--bg);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+
+
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.topbar{display:flex;justify-content:flex-end;align-items:center;gap:10px;font-size:.88rem;color:var(--muted)}
+.topbar b{color:var(--fg);font-weight:600}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.sub{color:var(--muted);margin:2px 0 0;font-size:.9rem}
+.stats{display:flex;gap:16px;font-size:.85rem;color:var(--muted)}
+.stats b{font-family:var(--f-mono);color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums}
+
+#addForm{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;grid-template-columns:repeat(6,1fr);gap:12px;align-items:end}
+.c2{grid-column:span 2}.c3{grid-column:span 3}.full{grid-column:1/-1}
+@media (max-width:700px){#addForm{grid-template-columns:1fr 1fr}.c2,.c3{grid-column:span 1}.m-full{grid-column:1/-1}}
+.seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg)}
+.seg label.opt{flex:1;display:flex;flex-direction:row;gap:0;position:relative;text-transform:none;letter-spacing:0}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg span{flex:1;text-align:center;padding:9px 6px;font-size:.9rem;color:var(--muted);cursor:pointer;font-weight:500}
+.seg input:checked+span.fd{background:var(--food-bg);color:var(--food)}
+.seg input:checked+span.nf{background:var(--nonfood-bg);color:var(--nonfood)}
+.seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:-2px}
+.hint{margin:0;font-size:.8rem;color:var(--muted)}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.tabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px}
+.tabs button{background:transparent;color:var(--muted);padding:6px 12px;font-size:.88rem;font-weight:500}
+.tabs button[aria-pressed="true"]{background:var(--bg);color:var(--fg);border-color:var(--line)}
+.search{flex:1;min-width:180px;max-width:320px}
+
+section h2{font-family:var(--f-display);font-size:1.05rem;font-weight:700;margin:0 0 8px;display:flex;align-items:center;gap:8px}
+section h2 .count{font-family:var(--f-mono);font-size:.8rem;font-weight:500;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%}
+#groups{display:flex;flex-direction:column;gap:22px}
+.list{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.row{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.info{min-width:0;display:flex;flex-direction:column;gap:2px}
+.name{font-weight:600;overflow-wrap:anywhere}
+.meta{font-size:.83rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 12px}
+.meta .tag{font-weight:500;color:var(--fg)}
+.qty{font-family:var(--f-mono);font-size:.9rem;font-variant-numeric:tabular-nums;padding:3px 9px;border-radius:5px;white-space:nowrap}
+.food .qty{background:var(--food-bg);color:var(--food)}
+.nonfood .qty{background:var(--nonfood-bg);color:var(--nonfood)}
+.acts{display:flex;gap:4px}
+.del{color:var(--danger)}
+.confirm{background:var(--danger);color:#fff;padding:5px 9px;font-size:.82rem}
+.empty{padding:22px 16px;color:var(--muted);font-size:.9rem;text-align:center}
+.row.editing{grid-template-columns:repeat(3,1fr);background:var(--bg)}
+.row.editing .acts{grid-column:1/-1;justify-content:flex-end}
+@media (max-width:560px){.row{grid-template-columns:1fr auto}.acts{grid-column:1/-1;justify-content:flex-end}.row.editing{grid-template-columns:1fr}}
+
+
+#loginView{min-height:85vh;display:grid;place-items:center}
+#loginView .card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:28px 24px;display:flex;flex-direction:column;gap:16px}
+#loginView .brand{display:flex;flex-direction:column;gap:2px}
+#loginView .brand p{margin:0;color:var(--muted);font-size:.9rem}
+#loginView .mark{display:flex;gap:4px;margin-bottom:10px}
+#loginView .mark span{width:14px;height:14px;border-radius:3px}
+#loginView form{display:flex;flex-direction:column;gap:14px}
+#loginView .primary{width:100%}
+#loginView .switch{font-size:.88rem;color:var(--muted);text-align:center;margin:0}
+#loginView .switch button{background:none;border:0;color:var(--accent);font-weight:600;padding:0;text-decoration:underline}
+#loginView .hint{font-size:.8rem;color:var(--muted);margin:0;border-top:1px solid var(--line);padding-top:14px}
+
+[hidden]{display:none!important}
+</style><style>
+/* kaca di atas animasi 3D */
+html,body{background:transparent!important}
+:root{color-scheme:normal;--bg:transparent;--fg:#eef5f1;--muted:#a9b9b1;--accent:#ffb21f;--accent-2:#ff7a1a;--accent-fg:#1c0f00;
+  --surface:rgba(255,255,255,.09);--line:rgba(255,255,255,.2);
+  --food:#ffc857;--food-bg:rgba(255,176,40,.2);--nonfood:#aebdf5;--nonfood-bg:rgba(159,178,240,.2);--danger:#f08a7f;--danger-bg:rgba(240,138,127,.15)}
+#loginView .card,#addForm,.list,.tabs{-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);
+  box-shadow:0 16px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+#loginView .card,#addForm{border-radius:20px}
+.list{border-radius:16px}
+input,select{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.22);border-radius:10px;transition:border-color .25s,box-shadow .25s,background .25s}
+input:focus,select:focus{background:rgba(255,255,255,.14);border-color:var(--accent);box-shadow:0 0 0 4px rgba(255,178,31,.28);outline:0}
+.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 8px 22px rgba(255,130,30,.4),inset 0 1px 0 rgba(255,255,255,.35);border-color:rgba(255,255,255,.3);border-radius:11px;transition:transform .25s,box-shadow .25s}
+.primary:hover{transform:translateY(-2px)}
+.ghost{background:rgba(255,255,255,.08);border-radius:10px;transition:background .25s,transform .25s}
+.ghost:hover{background:rgba(255,255,255,.16);transform:translateY(-1px)}
+.row{transition:background .25s}.row:hover{background:rgba(255,255,255,.08)}
+.row.editing{background:rgba(255,255,255,.1)}
+.tabs button[aria-pressed="true"]{background:rgba(255,255,255,.16)}
+code{background:rgba(255,255,255,.1)}
+@keyframes rise{from{opacity:0;transform:translateY(16px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+#loginView .card{animation:rise .8s cubic-bezier(.22,.8,.24,1) both}
+.wrap>*{animation:rise .7s cubic-bezier(.22,.8,.24,1) both}
+.wrap>*:nth-child(2){animation-delay:.07s}.wrap>*:nth-child(3){animation-delay:.14s}.wrap>*:nth-child(4){animation-delay:.21s}
+@media (prefers-reduced-motion:reduce){#loginView .card,.wrap>*{animation:none}}
+
+/* login geser dua panel */
+#loginView .card{position:relative;display:block;max-width:880px;min-height:620px;padding:0;overflow:hidden;border-radius:26px;background:rgba(18,16,14,.42)!important;box-shadow:0 30px 80px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.22)}
+#loginView .pane{position:absolute;top:0;left:0;width:50%;height:100%;padding:28px 40px;display:flex;flex-direction:column;justify-content:center;gap:14px;transition:transform .8s cubic-bezier(.65,0,.25,1)}
+#loginView.reg .pane{transform:translateX(100%)}
+#loginView .over{position:absolute;top:0;right:0;width:50%;height:100%;transition:transform .8s cubic-bezier(.65,0,.25,1);background:linear-gradient(135deg,rgba(255,178,31,.2),rgba(255,255,255,.06) 45%,rgba(255,122,26,.16));-webkit-backdrop-filter:blur(30px) saturate(1.6);backdrop-filter:blur(30px) saturate(1.6);border-left:1px solid rgba(255,255,255,.25);clip-path:polygon(9% 0,100% 0,100% 100%,0 100%);display:grid;place-items:center;text-align:center;padding:0 48px}
+#loginView.reg .over{transform:translateX(-100%);clip-path:polygon(0 0,100% 0,91% 100%,0 100%)}
+#loginView .ov{grid-area:1/1;display:flex;flex-direction:column;align-items:center;gap:14px;transition:opacity .45s ease,transform .6s ease}
+#loginView .ov h2{margin:0;font-size:1.9rem;line-height:1.1;text-transform:uppercase;letter-spacing:.02em;color:#fff}
+#loginView .ov p{margin:0;color:var(--muted);font-size:.92rem;max-width:26ch}
+#loginView .ghostbtn{margin-top:6px;padding:10px 26px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font-weight:600;cursor:pointer;transition:background .25s,transform .25s}
+#loginView .ghostbtn:hover{background:rgba(255,178,31,.28);transform:translateY(-2px)}
+#loginView .ov-b{opacity:0;transform:translateY(10px);pointer-events:none}
+#loginView.reg .ov-a{opacity:0;transform:translateY(10px);pointer-events:none}
+#loginView.reg .ov-b{opacity:1;transform:none;pointer-events:auto}
+#loginView .switch{display:none}
+#loginView .brand img{width:92px!important;margin-bottom:0!important}#loginView .pane{gap:10px}#loginView .hint{padding-top:8px}
+@media (max-width:720px){
+#loginView .card{min-height:0;display:flex}
+#loginView .pane{position:static;width:100%;transform:none!important;padding:26px 22px}
+#loginView .over{display:none}
+#loginView .switch{display:block}
+}
+@media (prefers-reduced-motion:reduce){#loginView .pane,#loginView .over,#loginView .ov{transition-duration:.01s}}
+</style>
+</head>
+<body>
+<div id="loginView">
+<main class="card"><div class="pane">
+  <div class="brand">
+    <img src="logo.png" alt="Dapur Usil" style="width:150px;height:auto;margin-bottom:6px">
+    <h1 id="title">Masuk</h1>
+    <p id="subtitle">Gudang bahan restoran — stok Food dan Non Food</p>
+  </div>
+
+  <form id="authForm" autocomplete="on" novalidate>
+    <label id="fullnameWrap" hidden>Nama lengkap
+      <input id="fullname" autocomplete="name" placeholder="contoh: Victor">
+    </label>
+    <label>Username
+      <input id="username" autocomplete="username" placeholder="admin" required>
+    </label>
+    <label>Password
+      <input id="password" type="password" autocomplete="current-password" required>
+    </label>
+    <p class="msg" id="msg" hidden></p>
+    <button class="primary" id="submitBtn" type="submit">Masuk</button>
+  </form>
+
+  <p class="switch"><span id="switchText">Belum punya akun?</span> <button type="button" id="switchBtn">Daftar</button></p>
+  <p class="hint" id="hint">Akun awal: username <code>admin</code>, password <code>admin123</code></p>
+<p class="hint">Login ini hanya contoh. Jangan pakai password asli.</p>
+</div>
+<aside class="over" aria-hidden="false"><div class="ov ov-a"><h2>Halo, Teman!</h2><p>Belum punya akun? Daftar dan mulai catat stok gudang.</p><button type="button" class="ghostbtn" id="ovReg">Buat akun</button></div><div class="ov ov-b"><h2>Selamat datang kembali!</h2><p>Sudah punya akun? Masuk dengan username dan password kamu.</p><button type="button" class="ghostbtn" id="ovLog">Masuk</button></div></aside>
+</main>
+
+</div>
+<div id="appView" hidden>
+<div class="wrap">
+  <div class="topbar">
+    <span>Masuk sebagai <b id="who"></b></span>
+    <button class="ghost" id="logout" type="button">Keluar</button>
+  </div>
+
+  <header>
+    <div>
+      <h1>Gudang Restoran</h1>
+      <p class="sub">Catat stok berdasarkan nama, jenis, supplier, dan jumlah.</p>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <form id="addForm" autocomplete="off" novalidate>
+    <label class="c2 m-full">Nama barang
+      <input id="inName" placeholder="contoh: Beras" maxlength="80">
+    </label>
+    <label class="c2">Jenis barang
+      <input id="inJenis" list="jenisList" placeholder="contoh: Bahan pokok" maxlength="40">
+    </label>
+    <div class="lbl c2"><span id="catLbl">Kategori</span>
+      <div class="seg" role="radiogroup" aria-labelledby="catLbl">
+        <label class="opt"><input type="radio" name="cat" id="catFood" value="food" checked><span class="fd">Food</span></label>
+        <label class="opt"><input type="radio" name="cat" id="catNon" value="nonfood"><span class="nf">Non Food</span></label>
+      </div>
+    </div>
+    <label class="c3 m-full">Supplier
+      <input id="inSupplier" list="supplierList" placeholder="contoh: CV Sumber Pangan" maxlength="60">
+    </label>
+    <label class="c2">Quantity
+      <input id="inQty" placeholder="contoh: 5 kg" maxlength="40">
+    </label>
+    <button class="primary" type="submit">Tambah</button>
+    <p class="hint full">Quantity diketik bebas, misalnya <code>500 gram</code> <code>2 kg</code> <code>1,5 liter</code> <code>250 ml</code> <code>3 pcs</code></p>
+    <p class="msg full" id="formMsg" hidden></p>
+  </form>
+  <datalist id="jenisList"></datalist>
+  <datalist id="supplierList"></datalist>
+
+  <div class="toolbar">
+    <div class="tabs" id="tabs">
+      <button type="button" data-f="all" aria-pressed="true">Semua</button>
+      <button type="button" data-f="food" aria-pressed="false">Food</button>
+      <button type="button" data-f="nonfood" aria-pressed="false">Non Food</button>
+    </div>
+    <input class="search" id="search" type="search" placeholder="Cari barang, jenis, atau supplier…" aria-label="Cari">
+  </div>
+
+  <div id="groups"></div>
+</div>
+
+</div>
+<script>(function(){
+(function(){
+  const ITEMS_KEY = "lumbung-items", SESSION_KEY = "lumbung-session";
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e) { return d } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch(e) {} };
+
+  let session = null;
+  const $ = id => document.getElementById(id);
+  window.showApp = s => { session = s; $("who").textContent = s.name || s.username; $("loginView").hidden = true; $("appView").hidden = false; render(); };
+  $("logout").onclick = () => { try { localStorage.removeItem(SESSION_KEY) } catch(e) {} session = null; $("password").value = ""; $("appView").hidden = true; $("loginView").hidden = false; };
+
+  const JENIS_DEFAULT = {
+    food: ["Bahan pokok","Sayur","Buah","Daging","Ikan","Bumbu","Minuman","Susu & olahan","Makanan kering"],
+    nonfood: ["Alat kebersihan","Kemasan","Peralatan dapur","Alat tulis","Gas & bahan bakar","Perlengkapan mandi"]
+  };
+
+  let items = read(ITEMS_KEY, []);
+  let filter = "all", q = "", editingId = null, confirmId = null;
+
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+  const fmtDate = t => new Date(t).toLocaleDateString("id-ID", { day:"numeric", month:"short", year:"numeric" });
+  const save = () => write(ITEMS_KEY, items);
+  const catNow = () => document.querySelector('input[name="cat"]:checked').value;
+
+  function fillLists(){
+    const used = c => items.filter(i => i.cat === c).map(i => i.jenis).filter(Boolean);
+    const jenis = [...new Set([...JENIS_DEFAULT[catNow()], ...used(catNow())])];
+    $("jenisList").innerHTML = jenis.map(j => `<option value="${esc(j)}">`).join("");
+    const sup = [...new Set(items.map(i => i.supplier).filter(Boolean))].sort();
+    $("supplierList").innerHTML = sup.map(s => `<option value="${esc(s)}">`).join("");
+  }
+
+  const GROUPS = [{key:"food",label:"Food",color:"var(--food)"},{key:"nonfood",label:"Non Food",color:"var(--nonfood)"}];
+
+  function render(){
+    const nF = items.filter(i => i.cat === "food").length;
+    const nS = new Set(items.map(i => (i.supplier||"").toLowerCase()).filter(Boolean)).size;
+    $("stats").innerHTML = `<span>Barang <b>${items.length}</b></span><span>Food <b>${nF}</b></span><span>Non Food <b>${items.length-nF}</b></span><span>Supplier <b>${nS}</b></span>`;
+    const term = q.trim().toLowerCase();
+    const match = i => !term || [i.name, i.jenis, i.supplier].some(v => (v||"").toLowerCase().includes(term));
+    let html = "";
+    for (const g of GROUPS) {
+      if (filter !== "all" && filter !== g.key) continue;
+      const list = items.filter(i => i.cat === g.key && match(i)).sort((a,b) => a.name.localeCompare(b.name, "id"));
+      html += `<section class="${g.key}"><h2><span class="dot" style="background:${g.color}"></span>${g.label}<span class="count">${list.length}</span></h2><div class="list">`;
+      if (!list.length) html += `<div class="empty">${term ? "Tidak ada barang yang cocok." : "Belum ada barang. Tambahkan lewat form di atas."}</div>`;
+      for (const it of list) {
+        if (it.id === editingId) {
+          html += `<div class="row editing" data-id="${it.id}">
+            <label>Nama barang<input id="e-name" value="${esc(it.name)}"></label>
+            <label>Jenis barang<input id="e-jenis" list="jenisList" value="${esc(it.jenis)}"></label>
+            <label>Kategori<select id="e-cat"><option value="food"${it.cat==="food"?" selected":""}>Food</option><option value="nonfood"${it.cat==="nonfood"?" selected":""}>Non Food</option></select></label>
+            <label>Supplier<input id="e-supplier" list="supplierList" value="${esc(it.supplier)}"></label>
+            <label>Quantity<input id="e-qty" value="${esc(it.qty)}"></label>
+            <div class="acts"><button class="primary" style="padding:6px 14px;font-size:.85rem" data-act="saveEdit">Simpan</button><button class="ghost" data-act="cancel">Batal</button></div>
+          </div>`;
+        } else {
+          const acts = confirmId === it.id
+            ? `<button class="confirm" data-act="confirmDel">Yakin hapus?</button><button class="ghost" data-act="cancel">Batal</button>`
+            : `<button class="ghost" data-act="edit">Edit</button><button class="ghost del" data-act="del">Hapus</button>`;
+          html += `<div class="row" data-id="${it.id}">
+            <div class="info">
+              <span class="name">${esc(it.name)}</span>
+              <span class="meta">
+                <span>Jenis: <span class="tag">${esc(it.jenis || "—")}</span></span>
+                <span>Supplier: <span class="tag">${esc(it.supplier || "—")}</span></span>
+                <span>${fmtDate(it.at)}${it.by ? " · dicatat " + esc(it.by) : ""}</span>
+              </span>
+            </div>
+            <span class="qty">${esc(it.qty)}</span>
+            <div class="acts">${acts}</div>
+          </div>`;
+        }
+      }
+      html += `</div></section>`;
+    }
+    $("groups").innerHTML = html;
+    fillLists();
+  }
+
+  $("addForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = id => $(id).value.trim();
+    const it = { id: uid(), name: v("inName"), jenis: v("inJenis"), cat: catNow(), supplier: v("inSupplier"), qty: v("inQty"), at: Date.now(), by: session.name || session.username };
+    const msg = $("formMsg");
+    const missing = !it.name ? "nama barang" : !it.jenis ? "jenis barang" : !it.supplier ? "nama supplier" : !it.qty ? "quantity (misalnya 2 kg)" : "";
+    if (missing) { msg.textContent = "Isi " + missing + " dulu."; msg.hidden = false; return; }
+    msg.hidden = true;
+    items.push(it); save(); render();
+    ["inName","inJenis","inQty"].forEach(id => $(id).value = "");
+    $("inName").focus();
+  });
+
+  document.querySelectorAll('input[name="cat"]').forEach(r => r.addEventListener("change", fillLists));
+
+  $("groups").addEventListener("click", e => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const id = b.closest(".row").dataset.id, act = b.dataset.act;
+    const it = items.find(x => x.id === id);
+    if (act === "edit") { editingId = id; confirmId = null; }
+    else if (act === "cancel") { editingId = null; confirmId = null; }
+    else if (act === "del") { confirmId = id; editingId = null; }
+    else if (act === "confirmDel") { items = items.filter(x => x.id !== id); confirmId = null; save(); }
+    else if (act === "saveEdit" && it) {
+      const v = id => $(id).value.trim();
+      if (!v("e-name") || !v("e-qty")) return;
+      Object.assign(it, { name: v("e-name"), jenis: v("e-jenis"), cat: $("e-cat").value, supplier: v("e-supplier"), qty: v("e-qty") });
+      editingId = null; save();
+    }
+    render();
+  });
+
+  $("tabs").addEventListener("click", e => {
+    const b = e.target.closest("button[data-f]"); if (!b) return;
+    filter = b.dataset.f;
+    document.querySelectorAll("#tabs button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    render();
+  });
+  $("search").addEventListener("input", e => { q = e.target.value; render(); });
+
+  const saved = read(SESSION_KEY, null); if (saved) window.showApp(saved);
+})();
+})();</script>
+<script>(function(){
+const USERS_KEY = "lumbung-users", SESSION_KEY = "lumbung-session";
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch(e) { return d } };
+const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch(e) {} };
+
+let users = read(USERS_KEY, null);
+if (!users || !users.length) { users = [{ username: "admin", password: "admin123", name: "Admin" }]; write(USERS_KEY, users); }
+
+
+
+let mode = "login";
+const $ = id => document.getElementById(id);
+
+function setMode(m){
+  mode = m;
+  const reg = m === "register";
+  $("loginView").classList.toggle("reg", reg);
+  $("title").textContent = reg ? "Daftar akun" : "Masuk";
+  $("submitBtn").textContent = reg ? "Daftar dan masuk" : "Masuk";
+  $("fullnameWrap").hidden = !reg;
+  $("switchText").textContent = reg ? "Sudah punya akun?" : "Belum punya akun?";
+  $("switchBtn").textContent = reg ? "Masuk" : "Daftar";
+  $("password").autocomplete = reg ? "new-password" : "current-password";
+  $("hint").hidden = reg;
+  $("msg").hidden = true;
+}
+$("ovReg").onclick = () => setMode("register"); $("ovLog").onclick = () => setMode("login");
+$("switchBtn").onclick = () => setMode(mode === "login" ? "register" : "login");
+
+function fail(t){ $("msg").textContent = t; $("msg").hidden = false; }
+
+$("authForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const u = $("username").value.trim().toLowerCase(), p = $("password").value;
+  if (!u || !p) return fail("Isi username dan password.");
+  if (mode === "login") {
+    const found = users.find(x => x.username === u && x.password === p);
+    if (!found) return fail("Username atau password salah.");
+    write(SESSION_KEY, { username: found.username, name: found.name });
+    return window.showApp({ username: found.username, name: found.name });
+  } else {
+    const name = $("fullname").value.trim() || u;
+    if (!/^[a-z0-9_.]{3,20}$/.test(u)) return fail("Username 3–20 karakter: huruf kecil, angka, titik atau garis bawah.");
+    if (p.length < 6) return fail("Password minimal 6 karakter.");
+    if (users.some(x => x.username === u)) return fail("Username sudah dipakai. Pilih yang lain.");
+    users.push({ username: u, password: p, name }); write(USERS_KEY, users);
+    write(SESSION_KEY, { username: u, name });
+    window.showApp({ username: u, name });
+  }
+});
+})();</script>
+</body></html>
