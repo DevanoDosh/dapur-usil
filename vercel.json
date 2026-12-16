@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "server.js", "use": "@vercel/node", "config": { "includeFiles": ["schema.sql", "seed.sql"] } },
+    { "src": "index.html", "use": "@vercel/static" },
+    { "src": "sistem.html", "use": "@vercel/static" },
+    { "src": "config.js", "use": "@vercel/static" },
+    { "src": "meta.js", "use": "@vercel/static" },
+    { "src": "logo.png", "use": "@vercel/static" },
+    { "src": "logo2.png", "use": "@vercel/static" },
+    { "src": "scene.glb.part*", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/server.js" },
+    { "handle": "filesystem" }
+  ]
+}

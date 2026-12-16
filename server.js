@@ -157,5 +157,8 @@ app.delete("/api/items/:id", auth, wrap(async (req, res) => {
   res.status(204).end();
 }));
 
-const PORT = Number(process.env.PORT || 3000);
-app.listen(PORT, () => console.log(`Dapur Usil jalan di http://localhost:${PORT}`));
+module.exports = app;   // dipakai Vercel (fungsi serverless)
+if (require.main === module) {   // dijalankan langsung: npm start
+  const PORT = Number(process.env.PORT || 3000);
+  app.listen(PORT, () => console.log(`Dapur Usil jalan di http://localhost:${PORT}`));
+}
