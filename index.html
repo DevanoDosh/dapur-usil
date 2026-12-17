@@ -169,13 +169,8 @@ setTimeout(end,20000);
 
 <section id="stock">
   <h2>Stok terlihat,<br>bukan ditebak.</h2>
-  <p>Contoh tampilan dasbor. Data di bawah hanya ilustrasi.</p>
-  <div id="bars">
-    <div class="row"><span>Beras · rak kering</span><i style="--v:82%"></i><b>82 kg</b></div>
-    <div class="row"><span>Minyak goreng · rak kering</span><i style="--v:64%"></i><b>32 L</b></div>
-    <div class="row"><span>Sayur · pendingin, pakai dulu</span><i style="--v:38%"></i><b>9 kg</b></div>
-    <div class="row low"><span>Ayam · pembeku, menipis</span><i style="--v:12%"></i><b>6 kg</b></div>
-  </div>
+  <p id="stkNote">Total barang yang tercatat masuk gudang, langsung dari sistem.</p>
+  <div id="bars"><div class="row"><span>Memuat data…</span><i style="--v:0%"></i><b></b></div></div>
 </section>
 
 <section id="kontak">
@@ -184,7 +179,7 @@ setTimeout(end,20000);
     <p style="max-width:420px;margin:20px 0">Ceritakan ukuran dapur dan bahan yang sering dipakai.</p>
     <button class="btn" type="button" data-open>Masuk sistem</button>
   </div>
-  <footer><span>Dapur Usil · gudang bahan restoran</span><span>Semua angka hanya contoh</span></footer>
+  <footer><span>Dapur Usil · gudang bahan restoran</span><span>Data dari sistem gudang</span></footer>
 </section>
 
 <div id="sys" hidden><button class="btn" type="button" id="back">&larr; Kembali</button><iframe title="Sistem gudang"></iframe></div>
@@ -192,9 +187,26 @@ setTimeout(end,20000);
 <script>
 (()=>{const sys=document.getElementById('sys'),f=sys.querySelector('iframe');
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{if(!f.getAttribute('src'))f.src='sistem.html';sys.hidden=false;document.body.style.overflow='hidden'});
-document.getElementById('back').onclick=()=>{sys.hidden=true;document.body.style.overflow=''}})();
+document.getElementById('back').onclick=()=>{sys.hidden=true;document.body.style.overflow='';window.refreshStok&&window.refreshStok()}})();
 new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&e.target.classList.add('in')),{threshold:.3}).observe(document.getElementById('bars'));
 new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&e.target.classList.add('in')),{threshold:.2}).observe(document.querySelector('.rv'));
+</script>
+<script src="config.js"></script>
+<script>
+(()=>{const API=window.API_BASE||"",box=document.getElementById('bars');
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){
+  try{
+    const r=await fetch(API+'/api/stok');if(!r.ok)throw 0;const d=await r.json();
+    if(!d.length){box.innerHTML='<div class="row"><span>Belum ada barang tercatat</span><i style="--v:0%"></i><b></b></div>';return}
+    const max={};d.forEach(x=>{max[x.satuan]=Math.max(max[x.satuan]||0,x.total)});
+    box.innerHTML=d.map(x=>{const v=Math.max(4,Math.round(x.total/max[x.satuan]*100));
+      return '<div class="row'+(v<=15?' low':'')+'"><span>'+esc(x.name)+' · '+esc(x.jenis)+'</span><i style="--v:'+v+'%"></i><b>'+x.total+' '+esc(x.satuan)+'</b></div>'}).join('');
+  }catch(e){box.innerHTML='<div class="row"><span>Data belum bisa dimuat</span><i style="--v:0%"></i><b></b></div>'}
+}
+window.refreshStok=load;load();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+})();
 </script>
 <script src="meta.js"></script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>

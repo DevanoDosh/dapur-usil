@@ -113,6 +113,16 @@ async function tx(fn) {
   finally { c.release(); }
 }
 
+// Ringkasan publik untuk halaman depan: total jumlah per barang (hanya nama, jenis, satuan, total).
+app.get("/api/stok", wrap(async (req, res) => {
+  const r = await pool.query(`
+    SELECT b.nama_barang AS name, b.jenis, d.satuan, SUM(d.jumlah)::int AS total
+    FROM detail_penerimaan d JOIN barang b USING (kode_barang)
+    GROUP BY b.nama_barang, b.jenis, d.satuan
+    ORDER BY total DESC, b.nama_barang LIMIT 8`);
+  res.set("Cache-Control", "no-store").json(r.rows);
+}));
+
 app.get("/api/items", auth, wrap(async (req, res) => {
   const r = await pool.query(SELECT_ITEMS + " ORDER BY p.tanggal DESC, p.no_penerimaan DESC, b.nama_barang");
   res.json(r.rows.map(mapRow));
