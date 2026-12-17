@@ -29,6 +29,18 @@ app.use((req, res, next) => {
   next();
 });
 
+// Tabel barang keluar dibuat otomatis (aman dijalankan berulang), jadi database lama tidak perlu diubah manual.
+const ready = pool.query(`
+  CREATE TABLE IF NOT EXISTS pengeluaran (
+    id_keluar VARCHAR(6) PRIMARY KEY,
+    kode_barang VARCHAR(5) NOT NULL REFERENCES barang,
+    jumlah INTEGER NOT NULL CHECK (jumlah > 0),
+    satuan VARCHAR(10) NOT NULL,
+    waktu TIMESTAMPTZ NOT NULL DEFAULT now(),
+    username VARCHAR(20) REFERENCES users ON DELETE SET NULL,
+    keterangan VARCHAR(100))`).catch(e => console.error("Gagal membuat tabel pengeluaran:", e.message));
+app.use("/api", (req, res, next) => { ready.then(() => next()); });
+
 const wrap = fn => (req, res) => fn(req, res).catch(e => {
   if (e.status) return res.status(e.status).json({ error: e.message });
   console.error(e); res.status(500).json({ error: "Kesalahan server." });
@@ -113,14 +125,69 @@ async function tx(fn) {
   finally { c.release(); }
 }
 
-// Ringkasan publik untuk halaman depan: total jumlah per barang (hanya nama, jenis, satuan, total).
+// Stok per barang dan satuan = total masuk dikurangi total keluar.
+const SQL_STOK = `
+  SELECT b.kode_barang AS kode, b.nama_barang AS name, b.jenis, j.kategori AS cat, m.satuan,
+         m.masuk::int AS masuk, COALESCE(k.keluar, 0)::int AS keluar, (m.masuk - COALESCE(k.keluar, 0))::int AS stok
+  FROM (SELECT kode_barang, satuan, SUM(jumlah) AS masuk FROM detail_penerimaan GROUP BY kode_barang, satuan) m
+  JOIN barang b USING (kode_barang)
+  JOIN jenis_barang j USING (jenis)
+  LEFT JOIN (SELECT kode_barang, satuan, SUM(jumlah) AS keluar FROM pengeluaran GROUP BY kode_barang, satuan) k
+    ON k.kode_barang = m.kode_barang AND k.satuan = m.satuan`;
+
+// Ringkasan publik untuk halaman depan: nama, jenis, satuan, masuk, keluar, stok.
 app.get("/api/stok", wrap(async (req, res) => {
-  const r = await pool.query(`
-    SELECT b.nama_barang AS name, b.jenis, d.satuan, SUM(d.jumlah)::int AS total
-    FROM detail_penerimaan d JOIN barang b USING (kode_barang)
-    GROUP BY b.nama_barang, b.jenis, d.satuan
-    ORDER BY total DESC, b.nama_barang LIMIT 8`);
+  const r = await pool.query(SQL_STOK + " ORDER BY stok DESC, b.nama_barang");
   res.set("Cache-Control", "no-store").json(r.rows);
+}));
+
+// Setelah mengubah/menghapus barang masuk, stok tidak boleh minus (barang yang sudah keluar tidak bisa "hilang" dari penerimaan).
+async function assertStok(c, pairs) {
+  for (const [kode, satuan] of pairs) {
+    const r = await c.query(`SELECT COALESCE((SELECT SUM(jumlah) FROM detail_penerimaan WHERE kode_barang=$1 AND satuan=$2), 0)
+      - COALESCE((SELECT SUM(jumlah) FROM pengeluaran WHERE kode_barang=$1 AND satuan=$2), 0) AS stok`, [kode, satuan]);
+    if (Number(r.rows[0].stok) < 0) throw bad(409, "Perubahan ini membuat stok minus: barang ini sudah ada yang dikeluarkan. Hapus atau kurangi catatan barang keluar dulu.");
+  }
+}
+
+// Riwayat gabungan masuk + keluar (untuk dasbor), plus daftar supplier untuk form.
+app.get("/api/riwayat", auth, wrap(async (req, res) => {
+  const [m, k, s] = await Promise.all([
+    pool.query(SELECT_ITEMS + " ORDER BY p.tanggal DESC, p.no_penerimaan DESC LIMIT 40"),
+    pool.query(`SELECT k.id_keluar AS id, b.nama_barang AS name, k.jumlah || ' ' || k.satuan AS qty,
+        (extract(epoch FROM k.waktu) * 1000)::bigint AS at, u.nama_pencatat AS dicatat, k.keterangan
+      FROM pengeluaran k JOIN barang b USING (kode_barang) LEFT JOIN users u USING (username)
+      ORDER BY k.waktu DESC LIMIT 40`),
+    pool.query("SELECT nama_supplier FROM supplier ORDER BY nama_supplier"),
+  ]);
+  const log = [
+    ...m.rows.map(r => ({ type: "masuk", id: r.id, name: r.name, qty: r.qty, at: Number(r.at), by: r.dicatat, note: r.supplier })),
+    ...k.rows.map(r => ({ type: "keluar", id: r.id, name: r.name, qty: r.qty, at: Number(r.at), by: r.dicatat, note: r.keterangan || "" })),
+  ].sort((a, b) => b.at - a.at).slice(0, 40);
+  res.json({ log, suppliers: s.rows.map(x => x.nama_supplier) });
+}));
+
+app.post("/api/keluar", auth, wrap(async (req, res) => {
+  const kode = String(req.body.kode || "").trim(), satuan = String(req.body.satuan || "").trim();
+  const jumlah = Number(req.body.jumlah), ket = String(req.body.catatan || "").trim().slice(0, 100);
+  if (!kode || !satuan) throw bad(400, "Pilih barang yang keluar.");
+  if (!Number.isInteger(jumlah) || jumlah <= 0) throw bad(400, "Jumlah harus bilangan bulat lebih dari 0.");
+  const id = await tx(async c => {
+    await c.query("SELECT pg_advisory_xact_lock(7002)");   // dua pencatat tidak bisa mengeluarkan stok yang sama bersamaan
+    const r = await c.query(SQL_STOK + " WHERE b.kode_barang=$1 AND m.satuan=$2", [kode, satuan]);
+    if (!r.rowCount) throw bad(404, "Barang tidak ditemukan.");
+    if (jumlah > r.rows[0].stok) throw bad(400, `Stok ${r.rows[0].name} tinggal ${r.rows[0].stok} ${satuan}, tidak cukup untuk ${jumlah} ${satuan}.`);
+    const no = await nextId(c, "pengeluaran", "id_keluar", "KL", 3);
+    await c.query("INSERT INTO pengeluaran (id_keluar, kode_barang, jumlah, satuan, username, keterangan) VALUES ($1,$2,$3,$4,$5,$6)", [no, kode, jumlah, satuan, req.user.username, ket || null]);
+    return no;
+  });
+  res.status(201).json({ id });
+}));
+
+app.delete("/api/keluar/:id", auth, wrap(async (req, res) => {
+  const d = await pool.query("DELETE FROM pengeluaran WHERE id_keluar=$1", [req.params.id]);
+  if (!d.rowCount) throw bad(404, "Catatan barang keluar tidak ditemukan.");
+  res.status(204).end();
 }));
 
 app.get("/api/items", auth, wrap(async (req, res) => {
@@ -145,12 +212,14 @@ app.put("/api/items/:id", auth, wrap(async (req, res) => {
   const [no, kode] = req.params.id.split("|");
   const it = parseInput(req.body);
   const id = await tx(async c => {
-    const cur = await c.query("SELECT 1 FROM detail_penerimaan WHERE no_penerimaan=$1 AND kode_barang=$2 FOR UPDATE", [no, kode]);
+    await c.query("SELECT pg_advisory_xact_lock(7002)");
+    const cur = await c.query("SELECT satuan FROM detail_penerimaan WHERE no_penerimaan=$1 AND kode_barang=$2 FOR UPDATE", [no, kode]);
     if (!cur.rowCount) throw bad(404, "Barang tidak ditemukan.");
     const ref = await ensureRefs(c, it);
     await c.query("UPDATE penerimaan SET id_supplier=$1 WHERE no_penerimaan=$2", [ref.id_supplier, no]);
     try { await c.query("UPDATE detail_penerimaan SET kode_barang=$1, jumlah=$2, satuan=$3 WHERE no_penerimaan=$4 AND kode_barang=$5", [ref.kode_barang, it.jumlah, it.satuan, no, kode]); }
     catch (e) { if (e.code === "23505") throw bad(409, "Penerimaan ini sudah memuat barang tersebut."); throw e; }
+    await assertStok(c, [[kode, cur.rows[0].satuan], [ref.kode_barang, it.satuan]]);
     return no + "|" + ref.kode_barang;
   });
   const r = await pool.query(SELECT_ITEMS + " WHERE p.no_penerimaan || '|' || d.kode_barang = $1", [id]);
@@ -160,8 +229,10 @@ app.put("/api/items/:id", auth, wrap(async (req, res) => {
 app.delete("/api/items/:id", auth, wrap(async (req, res) => {
   const [no, kode] = req.params.id.split("|");
   await tx(async c => {
-    const d = await c.query("DELETE FROM detail_penerimaan WHERE no_penerimaan=$1 AND kode_barang=$2", [no, kode]);
+    await c.query("SELECT pg_advisory_xact_lock(7002)");
+    const d = await c.query("DELETE FROM detail_penerimaan WHERE no_penerimaan=$1 AND kode_barang=$2 RETURNING satuan", [no, kode]);
     if (!d.rowCount) throw bad(404, "Barang tidak ditemukan.");
+    await assertStok(c, [[kode, d.rows[0].satuan]]);
     await c.query("DELETE FROM penerimaan p WHERE p.no_penerimaan=$1 AND NOT EXISTS (SELECT 1 FROM detail_penerimaan d WHERE d.no_penerimaan=p.no_penerimaan)", [no]);
   });
   res.status(204).end();

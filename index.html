@@ -75,6 +75,28 @@ body{background:#0e1216}
 #kontak{border-image:none;gap:40px}
 #kontak footer{border-top-color:rgba(255,255,255,.25)}
 #stock .row i{background:rgba(255,255,255,.16)}
+.row small{display:block;font-size:11px;opacity:.65;margin-top:2px}
+#ops{max-width:900px;margin-top:44px;border-top:1px solid rgba(255,255,255,.2);padding-top:28px}
+#ops h3{font-size:18px;margin:26px 0 12px}
+#opsbar{display:flex;gap:10px;flex-wrap:wrap}
+#opsbar .btn.on{outline:2px solid #fff8}
+#opsHint{margin-top:44px;max-width:900px;border-top:1px solid rgba(255,255,255,.2);padding-top:24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:14px}
+#opf{margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+#opf label{display:grid;gap:5px;font-size:12px;opacity:.9}
+#opf input,#opf select{font:inherit;font-size:14px;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:10px 12px;min-width:0}
+#opf select option{color:#111}
+#opf input::placeholder{color:#ffffff80}
+#opf .full{grid-column:1/-1}
+#opmsg{margin-top:12px;font-size:14px;min-height:20px}
+#opmsg.err{color:#ff8a78}#opmsg.ok{color:#8fe0a8}
+#hist{display:grid;gap:8px}
+.hr{display:grid;grid-template-columns:70px 1fr auto auto;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.08);font-size:14px}
+.hr em{font-style:normal;font-weight:700;font-size:12px;padding:3px 8px;border-radius:999px;text-align:center}
+.hr em.masuk{background:#2e7d4f;color:#fff}.hr em.keluar{background:#b4482f;color:#fff}
+.hr small{display:block;opacity:.65;font-size:11px;margin-top:2px}
+.hr button{font:inherit;font-size:12px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:5px 10px;cursor:pointer}
+.hr button.ask{background:#b4482f;border-color:#b4482f}
+@media(max-width:560px){.hr{grid-template-columns:62px 1fr auto}.hr .q{grid-column:2}}
 #sys{background:rgba(8,12,16,.42)!important;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 #sys iframe{background:transparent!important}
 body.intro{overflow:hidden}
@@ -169,8 +191,17 @@ setTimeout(end,20000);
 
 <section id="stock">
   <h2>Stok terlihat,<br>bukan ditebak.</h2>
-  <p id="stkNote">Total barang yang tercatat masuk gudang, langsung dari sistem.</p>
+  <p id="stkNote">Sisa stok = barang masuk dikurangi barang keluar, langsung dari sistem.</p>
   <div id="bars"><div class="row"><span>Memuat data…</span><i style="--v:0%"></i><b></b></div></div>
+
+  <div id="opsHint"><span>Masuk dulu untuk mencatat barang masuk, barang keluar, atau menghapus catatan.</span><button class="btn" type="button" data-open>Masuk sistem</button></div>
+  <div id="ops" hidden>
+    <div id="opsbar"><button class="btn" type="button" data-m="masuk">+ Barang masuk</button><button class="btn" type="button" data-m="keluar">− Barang keluar</button></div>
+    <form id="opf" hidden autocomplete="off"></form>
+    <div id="opmsg" role="status"></div>
+    <h3>Riwayat terbaru</h3>
+    <div id="hist"></div>
+  </div>
 </section>
 
 <section id="kontak">
@@ -193,19 +224,77 @@ new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting&&e.target.classList.
 </script>
 <script src="config.js"></script>
 <script>
-(()=>{const API=window.API_BASE||"",box=document.getElementById('bars');
-const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+(()=>{const API=window.API_BASE||"",box=document.getElementById('bars'),ops=document.getElementById('ops'),hint=document.getElementById('opsHint'),
+form=document.getElementById('opf'),msg=document.getElementById('opmsg'),hist=document.getElementById('hist');
+const $=id=>document.getElementById(id);
+const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let stok=[],suppliers=[],mode='';
+function tok(){try{const t=localStorage.getItem('lumbung-token');if(!t)return '';const p=JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));return p.exp*1000>Date.now()?t:''}catch(e){return ''}}
+function say(t,k){msg.textContent=t||'';msg.className=k||''}
+async function call(path,opt){opt=opt||{};const h={};if(opt.body)h['Content-Type']='application/json';h.Authorization='Bearer '+tok();
+  const r=await fetch(API+path,{method:opt.method||'GET',headers:h,body:opt.body?JSON.stringify(opt.body):undefined});
+  if(r.status===401){try{localStorage.removeItem('lumbung-token');localStorage.removeItem('lumbung-session')}catch(e){}setAuth();throw new Error('Sesi habis. Masuk lagi.')}
+  if(r.status===204)return null;let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok)throw new Error(d.error||'Gagal ('+r.status+').');return d}
+
 async function load(){
   try{
-    const r=await fetch(API+'/api/stok');if(!r.ok)throw 0;const d=await r.json();
-    if(!d.length){box.innerHTML='<div class="row"><span>Belum ada barang tercatat</span><i style="--v:0%"></i><b></b></div>';return}
-    const max={};d.forEach(x=>{max[x.satuan]=Math.max(max[x.satuan]||0,x.total)});
-    box.innerHTML=d.map(x=>{const v=Math.max(4,Math.round(x.total/max[x.satuan]*100));
-      return '<div class="row'+(v<=15?' low':'')+'"><span>'+esc(x.name)+' · '+esc(x.jenis)+'</span><i style="--v:'+v+'%"></i><b>'+x.total+' '+esc(x.satuan)+'</b></div>'}).join('');
+    const r=await fetch(API+'/api/stok');if(!r.ok)throw 0;stok=await r.json();
+    if(!stok.length){box.innerHTML='<div class="row"><span>Belum ada barang tercatat</span><i style="--v:0%"></i><b></b></div>'}
+    else{const max={};stok.forEach(x=>{max[x.satuan]=Math.max(max[x.satuan]||1,x.stok)});
+      box.innerHTML=stok.slice(0,10).map(x=>{const v=Math.max(4,Math.round(Math.max(0,x.stok)/max[x.satuan]*100));
+        return '<div class="row'+(v<=15?' low':'')+'"><span>'+esc(x.name)+' · '+esc(x.jenis)+'<small>masuk '+x.masuk+' · keluar '+x.keluar+'</small></span><i style="--v:'+v+'%"></i><b>'+x.stok+' '+esc(x.satuan)+'</b></div>'}).join('')}
   }catch(e){box.innerHTML='<div class="row"><span>Data belum bisa dimuat</span><i style="--v:0%"></i><b></b></div>'}
+  setAuth();
 }
+function setAuth(){const on=!!tok();ops.hidden=!on;hint.hidden=on;if(on)loadHist();else{form.hidden=true;mode=''}}
+async function loadHist(){
+  try{const d=await call('/api/riwayat');suppliers=d.suppliers;
+    hist.innerHTML=d.log.length?d.log.map(x=>'<div class="hr"><em class="'+x.type+'">'+(x.type==='masuk'?'MASUK':'KELUAR')+'</em>'+
+      '<span>'+esc(x.name)+'<small>'+new Date(x.at).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'})+(x.by?' · '+esc(x.by):'')+(x.note?' · '+esc(x.note):'')+'</small></span>'+
+      '<b class="q">'+esc(x.qty)+'</b><button type="button" data-t="'+x.type+'" data-id="'+esc(x.id)+'">Hapus</button></div>').join('')
+      :'<p style="opacity:.7">Belum ada catatan.</p>'}
+  catch(e){if(tok())say(e.message,'err')}
+}
+function openForm(m){
+  mode=m;say('');form.hidden=false;
+  document.querySelectorAll('#opsbar .btn').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  if(m==='masuk'){
+    form.innerHTML='<label>Nama barang<input name="name" list="dlN" required maxlength="50" placeholder="mis. Beras"></label>'+
+      '<label>Jenis<input name="jenis" list="dlJ" required maxlength="30" placeholder="mis. Bahan pokok"></label>'+
+      '<label>Kategori<select name="cat"><option value="food">Food</option><option value="nonfood">Non Food</option></select></label>'+
+      '<label>Supplier<input name="supplier" list="dlS" required maxlength="50" placeholder="mis. Pasar Besar"></label>'+
+      '<label>Jumlah<input name="jumlah" type="number" min="1" step="1" required placeholder="0"></label>'+
+      '<label>Satuan<input name="satuan" required maxlength="10" value="kg" placeholder="kg, liter, pcs"></label>'+
+      '<button class="btn" type="submit">Simpan barang masuk</button>'+
+      '<datalist id="dlN">'+[...new Set(stok.map(x=>x.name))].map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>'+
+      '<datalist id="dlJ">'+[...new Set(stok.map(x=>x.jenis))].map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>'+
+      '<datalist id="dlS">'+suppliers.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>';
+    form.name.oninput=()=>{const x=stok.find(y=>y.name.toLowerCase()===form.name.value.trim().toLowerCase());if(x){form.jenis.value=x.jenis;form.cat.value=x.cat;form.satuan.value=x.satuan}};
+  }else{
+    const ada=stok.filter(x=>x.stok>0);
+    if(!ada.length){form.innerHTML='<p class="full" style="opacity:.8">Belum ada barang dengan stok tersisa.</p>';return}
+    form.innerHTML='<label class="full">Barang<select name="b">'+ada.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+' — stok '+x.stok+' '+esc(x.satuan)+'</option>').join('')+'</select></label>'+
+      '<label>Jumlah keluar<input name="jumlah" type="number" min="1" step="1" required placeholder="0"></label>'+
+      '<label>Catatan (opsional)<input name="catatan" maxlength="100" placeholder="mis. dipakai dapur"></label>'+
+      '<button class="btn" type="submit">Simpan barang keluar</button>';
+    const lim=()=>{form.jumlah.max=ada[form.b.value].stok};form.b.onchange=lim;lim();
+  }
+}
+document.querySelectorAll('#opsbar .btn').forEach(b=>b.onclick=()=>mode===b.dataset.m&&!form.hidden?(form.hidden=true,mode='',b.classList.remove('on')):openForm(b.dataset.m));
+form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('button[type=submit]');btn.disabled=true;say('Menyimpan…');
+  try{
+    if(mode==='masuk'){await call('/api/items',{method:'POST',body:{name:form.name.value.trim(),jenis:form.jenis.value.trim(),cat:form.cat.value,supplier:form.supplier.value.trim(),qty:Number(form.jumlah.value)+' '+form.satuan.value.trim()}});say('Barang masuk tersimpan.','ok')}
+    else{const x=stok.filter(y=>y.stok>0)[form.b.value];await call('/api/keluar',{method:'POST',body:{kode:x.kode,satuan:x.satuan,jumlah:Number(form.jumlah.value),catatan:form.catatan.value}});say('Barang keluar tersimpan.','ok')}
+    form.hidden=true;document.querySelectorAll('#opsbar .btn').forEach(b=>b.classList.remove('on'));mode='';await load()
+  }catch(err){say(err.message,'err');btn.disabled=false}};
+hist.onclick=async e=>{const b=e.target.closest('button[data-id]');if(!b)return;
+  if(!b.classList.contains('ask')){b.classList.add('ask');b.textContent='Yakin hapus?';setTimeout(()=>{b.classList.remove('ask');b.textContent='Hapus'},4000);return}
+  b.disabled=true;try{await call((b.dataset.t==='masuk'?'/api/items/':'/api/keluar/')+encodeURIComponent(b.dataset.id),{method:'DELETE'});say('Catatan dihapus.','ok');await load()}
+  catch(err){say(err.message,'err');b.disabled=false}};
 window.refreshStok=load;load();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+window.addEventListener('storage',e=>{if(e.key==='lumbung-token')setAuth()});
 })();
 </script>
 <script src="meta.js"></script>
