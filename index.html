@@ -196,7 +196,7 @@ setTimeout(end,20000);
 
   <div id="opsHint"><span>Masuk dulu untuk mencatat barang masuk, barang keluar, atau menghapus catatan.</span><button class="btn" type="button" data-open>Masuk sistem</button></div>
   <div id="ops" hidden>
-    <div id="opsbar"><button class="btn" type="button" data-m="masuk">+ Barang masuk</button><button class="btn" type="button" data-m="keluar">− Barang keluar</button></div>
+    <div id="opsbar"><button class="btn" type="button" data-m="masuk">+ Barang masuk</button><button class="btn" type="button" data-m="keluar">− Barang keluar</button><button class="btn" type="button" id="xl">⬇ Unduh Excel</button></div>
     <form id="opf" hidden autocomplete="off"></form>
     <div id="opmsg" role="status"></div>
     <h3>Riwayat terbaru</h3>
@@ -292,6 +292,36 @@ hist.onclick=async e=>{const b=e.target.closest('button[data-id]');if(!b)return;
   if(!b.classList.contains('ask')){b.classList.add('ask');b.textContent='Yakin hapus?';setTimeout(()=>{b.classList.remove('ask');b.textContent='Hapus'},4000);return}
   b.disabled=true;try{await call((b.dataset.t==='masuk'?'/api/items/':'/api/keluar/')+encodeURIComponent(b.dataset.id),{method:'DELETE'});say('Catatan dihapus.','ok');await load()}
   catch(err){say(err.message,'err');b.disabled=false}};
+
+/* ---- unduh Excel (dibuat di browser, ExcelJS dimuat saat tombol ditekan) ---- */
+function loadXL(){return window.ExcelJS?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=ok;s.onerror=()=>no(new Error('Library Excel gagal dimuat. Cek koneksi internet.'));document.head.appendChild(s)})}
+function sheet(wb,name,title,cols,rows,sumRow){
+  const ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:3,showGridLines:false}]});
+  ws.mergeCells(1,1,1,cols.length);const t=ws.getCell(1,1);t.value=title;t.font={bold:true,size:16,color:{argb:'FF1B1F24'}};ws.getRow(1).height=26;
+  ws.mergeCells(2,1,2,cols.length);const sub=ws.getCell(2,1);sub.value='Dicetak '+new Date().toLocaleString('id-ID',{dateStyle:'long',timeStyle:'short'});sub.font={italic:true,size:10,color:{argb:'FF6B7280'}};
+  const hr=ws.getRow(3);hr.height=22;
+  cols.forEach((c,i)=>{const cell=hr.getCell(i+1);cell.value=c.h;cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE8890C'}};cell.alignment={vertical:'middle',horizontal:c.num?'right':'left'};ws.getColumn(i+1).width=c.w});
+  const line={style:'thin',color:{argb:'FFE5E7EB'}};
+  rows.forEach((r,ri)=>{const row=ws.addRow(r);row.height=18;row.eachCell({includeEmpty:true},(cell,ci)=>{const c=cols[ci-1];if(!c)return;cell.border={bottom:line};cell.alignment={vertical:'middle',horizontal:c.num?'right':'left'};if(c.fmt)cell.numFmt=c.fmt;if(ri%2)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF7EB'}}})});
+  if(!rows.length){ws.mergeCells(4,1,4,cols.length);ws.getCell(4,1).value='Belum ada data.';ws.getCell(4,1).font={italic:true,color:{argb:'FF6B7280'}}}
+  else ws.autoFilter={from:{row:3,column:1},to:{row:3+rows.length,column:cols.length}};
+  ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
+  return ws}
+const split=q=>{const m=String(q).match(/^(\d+)\s*(.*)$/);return m?[Number(m[1]),m[2]]:[q,'']};
+$('xl').onclick=async()=>{const b=$('xl');b.disabled=true;say('Menyiapkan file Excel…');
+  try{
+    const [,d,sk]=await Promise.all([loadXL(),call('/api/riwayat?semua=1'),fetch(API+'/api/stok').then(r=>r.json())]);
+    const wb=new ExcelJS.Workbook();wb.creator='Dapur Usil';wb.created=new Date();
+    const day=ms=>new Date(ms);
+    sheet(wb,'Ringkasan Stok','Dapur Usil · Ringkasan Stok',[{h:'Kode',w:9},{h:'Nama barang',w:26},{h:'Jenis',w:18},{h:'Kategori',w:11},{h:'Satuan',w:9},{h:'Masuk',w:10,num:1,fmt:'#,##0'},{h:'Keluar',w:10,num:1,fmt:'#,##0'},{h:'Sisa stok',w:11,num:1,fmt:'#,##0'}],
+      sk.map(x=>[x.kode,x.name,x.jenis,x.cat==='food'?'Food':'Non Food',x.satuan,x.masuk,x.keluar,x.stok]));
+    sheet(wb,'Barang Masuk','Dapur Usil · Riwayat Barang Masuk',[{h:'Tanggal',w:14,fmt:'dd mmm yyyy'},{h:'No. penerimaan',w:15},{h:'Nama barang',w:26},{h:'Jumlah',w:10,num:1,fmt:'#,##0'},{h:'Satuan',w:9},{h:'Supplier',w:24},{h:'Dicatat oleh',w:18}],
+      d.log.filter(x=>x.type==='masuk').sort((a,b)=>a.at-b.at).map(x=>{const q=split(x.qty);return[day(x.at),x.id.split('|')[0],x.name,q[0],q[1],x.note,x.by||'']}));
+    sheet(wb,'Barang Keluar','Dapur Usil · Riwayat Barang Keluar',[{h:'Tanggal',w:14,fmt:'dd mmm yyyy'},{h:'No. keluar',w:12},{h:'Nama barang',w:26},{h:'Jumlah',w:10,num:1,fmt:'#,##0'},{h:'Satuan',w:9},{h:'Catatan',w:30},{h:'Dicatat oleh',w:18}],
+      d.log.filter(x=>x.type==='keluar').sort((a,b)=>a.at-b.at).map(x=>{const q=split(x.qty);return[day(x.at),x.id,x.name,q[0],q[1],x.note,x.by||'']}));
+    const buf=await wb.xlsx.writeBuffer();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download='Dapur-Usil-Stok-'+new Date().toISOString().slice(0,10)+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);say('File Excel diunduh.','ok')
+  }catch(err){say(err.message,'err')}b.disabled=false};
 window.refreshStok=load;load();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 window.addEventListener('storage',e=>{if(e.key==='lumbung-token')setAuth()});

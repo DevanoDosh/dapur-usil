@@ -152,18 +152,19 @@ async function assertStok(c, pairs) {
 
 // Riwayat gabungan masuk + keluar (untuk dasbor), plus daftar supplier untuk form.
 app.get("/api/riwayat", auth, wrap(async (req, res) => {
+  const LIM = req.query.semua ? 100000 : 40;   // ?semua=1 dipakai untuk unduh Excel
   const [m, k, s] = await Promise.all([
-    pool.query(SELECT_ITEMS + " ORDER BY p.tanggal DESC, p.no_penerimaan DESC LIMIT 40"),
+    pool.query(SELECT_ITEMS + " ORDER BY p.tanggal DESC, p.no_penerimaan DESC LIMIT " + LIM),
     pool.query(`SELECT k.id_keluar AS id, b.nama_barang AS name, k.jumlah || ' ' || k.satuan AS qty,
         (extract(epoch FROM k.waktu) * 1000)::bigint AS at, u.nama_pencatat AS dicatat, k.keterangan
       FROM pengeluaran k JOIN barang b USING (kode_barang) LEFT JOIN users u USING (username)
-      ORDER BY k.waktu DESC LIMIT 40`),
+      ORDER BY k.waktu DESC LIMIT ${LIM}`),
     pool.query("SELECT nama_supplier FROM supplier ORDER BY nama_supplier"),
   ]);
   const log = [
     ...m.rows.map(r => ({ type: "masuk", id: r.id, name: r.name, qty: r.qty, at: Number(r.at), by: r.dicatat, note: r.supplier })),
     ...k.rows.map(r => ({ type: "keluar", id: r.id, name: r.name, qty: r.qty, at: Number(r.at), by: r.dicatat, note: r.keterangan || "" })),
-  ].sort((a, b) => b.at - a.at).slice(0, 40);
+  ].sort((a, b) => b.at - a.at).slice(0, LIM);
   res.json({ log, suppliers: s.rows.map(x => x.nama_supplier) });
 }));
 
